@@ -1,4 +1,4 @@
-name: Build SafeRun app
+name: Build SafeRun apps
 
 on:
   push:
@@ -30,14 +30,20 @@ jobs:
         working-directory: android
         run: gradle assembleDebug --no-daemon --stacktrace
 
-      - name: Rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk SafeRun.apk
+      - name: Rename APKs
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk SafeRun.apk
+          cp android/watch/build/outputs/apk/debug/watch-debug.apk SafeRunWatch.apk
 
       - name: Publish download
         uses: softprops/action-gh-release@v2
         with:
           tag_name: app
-          name: SafeRun Android app
-          body: Install SafeRun.apk on Phone 1. Download it on the phone and open it to install.
-          files: SafeRun.apk
+          name: SafeRun Android apps
+          body: |
+            SafeRun.apk – install on Phone 1 (the phone you carry).
+            SafeRunWatch.apk – install on Phone 2 (the phone that watches and gets alerts).
+          files: |
+            SafeRun.apk
+            SafeRunWatch.apk
           make_latest: true
