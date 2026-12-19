@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SafeRun tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+:root{color-scheme:dark;--bg:#0f1a17;--card:#17251f;--ink:#eef5f1;--mute:#9bb3a8;--ok:#7be0a8;--warn:#ffb347;--red:#ff4b4b;--line:#26382f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;padding:16px 16px 40px;max-width:720px;margin-inline:auto}
+h1{font:700 30px/1.05 "Inter Tight",sans-serif;margin:8px 0 4px}
+h2{font:600 17px/1.2 "Inter Tight",sans-serif;margin:0 0 10px}
+p.sub{color:var(--mute);margin:0 0 14px}
+section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+#banner{border-radius:16px;padding:16px;margin-bottom:14px;background:var(--line)}
+#banner b{display:block;font:700 24px/1.15 "Inter Tight",sans-serif}
+#banner.ok{background:#1f6b45}#banner.fast{background:#a86200}#banner.alert{background:#b3121b;animation:pulse 1s infinite alternate}#banner.stale{background:#3a4a43}
+@keyframes pulse{to{background:#ff2d2d}}
+#map{height:min(55vh,420px);border-radius:14px;background:#0c1512}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.stat{flex:1 1 130px}.stat small{display:block;color:var(--mute);font-size:13px}.stat span{font:600 19px/1.2 "Inter Tight",sans-serif;font-variant-numeric:tabular-nums}
+button,.btn{font:600 16px Inter,sans-serif;min-height:46px;padding:0 16px;border-radius:12px;border:1px solid var(--line);cursor:pointer;color:var(--ink);background:transparent;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+button.main{background:var(--ok);color:#06130d;border:0}
+button:focus-visible,.btn:focus-visible,input:focus-visible{outline:3px solid var(--warn);outline-offset:2px}
+input{font:16px Inter,sans-serif;width:100%;min-height:46px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:#0c1512;color:var(--ink)}
+ul{margin:0;padding-left:18px;font-size:14px;color:var(--mute);max-height:220px;overflow:auto}
+li.alert{color:#ff8a8a;font-weight:600}li.fast{color:var(--warn)}li.safe{color:var(--ok)}
+.note{font-size:13px;color:var(--mute)}
+code{background:#0c1512;padding:2px 6px;border-radius:6px;overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<h1>SafeRun tracker</h1>
+<p class="sub">Where the phone is right now, and whether it ran fast.</p>
+
+<div id="setup" style="display:none">
+<section>
+  <h2>Open a tracking link</h2>
+  <p class="note">Paste the tracking link from the SafeRun page on the phone you want to follow.</p>
+  <input id="linkIn" placeholder="https://…/saferun/track.html#…">
+  <button class="main" id="goBtn" style="margin-top:10px">Start tracking</button>
+</section>
+</div>
+
+<div id="main" style="display:none">
+<div id="banner"><b id="bTitle">Connecting…</b><span id="bSub">Waiting for the first update from the phone.</span></div>
+
+<section style="padding:10px">
+  <div id="map"></div>
+  <div class="row" style="padding:10px 6px 0;justify-content:space-between;align-items:center">
+    <a id="gmap" class="btn" href="#" target="_blank" rel="noopener">Open in Google Maps</a>
+    <button id="centerBtn">Center on phone</button>
+  </div>
+</section>
+
+<section>
+  <div class="row">
+    <div class="stat"><small>Last seen</small><span id="seen">–</span></div>
+    <div class="stat"><small>Speed</small><span id="spd">–</span></div>
+    <div class="stat"><small>Accuracy</small><span id="acc">–</span></div>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <div class="stat"><small>Coordinates</small><span id="coord" style="font-size:16px">–</span></div>
+  </div>
+</section>
+
+<section>
+  <h2>Alerts on this device</h2>
+  <p class="note" style="margin:0 0 10px">Tap once so this page can beep, vibrate and show a notification when the phone ran fast. Keep this page open.</p>
+  <button class="main" id="enableBtn">Turn on sound and notifications</button>
+  <p class="note" style="margin:14px 0 0">For push alerts even when this page is closed, install the free <b>ntfy</b> app and subscribe to <code id="topicName"></code> on server ntfy.sh. You'll get a notification for every fast-movement alert.</p>
+</section>
+
+<section>
+  <h2>History (last 12 hours)</h2>
+  <ul id="hist"><li>Nothing yet.</li></ul>
+</section>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const id=(location.hash||'').slice(1).replace(/[^a-z0-9]/gi,'');
+let map=null,dot=null,ring=null,trail=null,last=null,lastId=null,events=[],soundOn=false,audio=null,firstLoad=true;
+const pts=[];
+
+if(!id){$('setup').style.display='';}
+else{$('main').style.display='';$('topicName').textContent='saferun-'+id;init();}
+
+$('goBtn').onclick=()=>{const v=$('linkIn').value.trim();const m=v.match(/#([a-z0-9]+)/i)||v.match(/^([a-z0-9]{8,})$/i);if(m){location.hash=m[1];location.reload()}};
+
+function init(){
+  map=L.map('map').setView([20.6,78.9],4);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+  trail=L.polyline([],{color:'#7be0a8',weight:4,opacity:.7}).addTo(map);
+  poll();setInterval(poll,10000);setInterval(render,5000);
+}
+
+function parse(m){
+  const line=(m.message||'').split('\n').reverse().find(l=>l.startsWith('#{'));
+  if(!line)return null;try{const d=JSON.parse(line.slice(1));d.ntfyTime=m.time*1000;return d}catch(e){return null}
+}
+
+async function poll(){
+  try{
+    const r=await fetch('https://ntfy.sh/saferun-'+id+'/json?poll=1&since='+(lastId||'12h'));
+    if(!r.ok)throw new Error(r.status);
+    const txt=await r.text();
+    const msgs=txt.split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch(e){return null}}).filter(m=>m&&m.event==='message');
+    for(const m of msgs){
+      lastId=m.id;const d=parse(m);if(!d)continue;
+      if(d.lat!=null){pts.push([d.lat,d.lng]);if(pts.length>500)pts.shift()}
+      last=d;
+      if(d.s!=='ok'){events.unshift(d);if(!firstLoad&&(d.s==='fast'||d.s==='alert'))ring_(d)}
+    }
+    firstLoad=false;render();
+  }catch(e){$('bSub').textContent='Can\'t reach the relay right now – retrying…'}
+}
+
+function ago(t){const s=Math.round((Date.now()-t)/1000);return s<60?s+' s ago':s<3600?Math.round(s/60)+' min ago':Math.round(s/3600)+' h ago'}
+const label={ok:'Location update',fast:'Fast movement detected',alert:'EMERGENCY – no response',safe:'Marked safe',stop:'Protection stopped'};
+
+function render(){
+  if(!last){return}
+  const age=Date.now()-last.t,b=$('banner');
+  let cls='ok',title='Normal',sub='Phone is sharing its location.';
+  if(last.s==='alert'){cls='alert';title=(last.test?'TEST – ':'')+'EMERGENCY';sub='Fast movement and no "I\'m safe" response. Call them now.'}
+  else if(last.s==='fast'){cls='fast';title=(last.test?'TEST – ':'')+'Ran fast!';sub='Fast movement detected. Waiting for them to tap "I\'m safe".'}
+  else if(last.s==='stop'){cls='stale';title='Protection stopped';sub='The phone stopped sharing.'}
+  else if(age>10*60000){cls='stale';title='No recent update';sub='Last update '+ago(last.t)+'. The SafeRun page may be closed or the phone offline.'}
+  else if(last.s==='safe'){title='Safe';sub='They tapped "I\'m safe".'}
+  b.className=cls;$('bTitle').textContent=title;$('bSub').textContent=sub+' · '+ago(last.t);
+  $('seen').textContent=ago(last.t);
+  $('spd').textContent=last.spd!=null?last.spd+' km/h':'–';
+  $('acc').textContent=last.acc!=null?'±'+last.acc+' m':'–';
+  if(last.lat!=null){
+    const ll=[last.lat,last.lng];
+    $('coord').textContent=last.lat.toFixed(6)+', '+last.lng.toFixed(6);
+    $('gmap').href='https://maps.google.com/?q='+ll.join(',');
+    const col=last.s==='alert'?'#ff2d2d':last.s==='fast'?'#ffb347':'#2f80ff';
+    if(!dot){dot=L.circleMarker(ll,{radius:9,color:'#fff',weight:3,fillColor:col,fillOpacity:1}).addTo(map);ring=L.circle(ll,{radius:last.acc||20,color:col,weight:1,fillOpacity:.15}).addTo(map);map.setView(ll,17)}
+    else{dot.setLatLng(ll).setStyle({fillColor:col});ring.setLatLng(ll).setRadius(last.acc||20).setStyle({color:col})}
+    trail.setLatLngs(pts);
+  }
+  const h=$('hist');h.innerHTML='';
+  if(!events.length){const li=document.createElement('li');li.textContent='No alerts in the last 12 hours.';h.append(li)}
+  for(const e of events.slice(0,50)){const li=document.createElement('li');li.className=e.s;li.textContent=new Date(e.t).toLocaleString()+' – '+(e.test?'TEST – ':'')+(label[e.s]||e.s)+(e.spd!=null?' ('+e.spd+' km/h)':'');h.append(li)}
+}
+
+function beep(){try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=880;o.connect(g);g.connect(audio.destination);g.gain.value=.4;o.start();o.stop(audio.currentTime+.4)}catch(e){}}
+function ring_(d){
+  const t=(d.test?'TEST – ':'')+(d.s==='alert'?'EMERGENCY: fast movement and no response':'Phone ran fast');
+  if(soundOn){beep();setTimeout(beep,600);setTimeout(beep,1200)}
+  try{navigator.vibrate&&navigator.vibrate([500,200,500,200,500])}catch(e){}
+  try{if('Notification'in window&&Notification.permission==='granted')new Notification('SafeRun',{body:t,requireInteraction:true,tag:'saferun-'+d.t})}catch(e){}
+}
+$('enableBtn').onclick=async()=>{
+  soundOn=true;try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();await audio.resume()}catch(e){}
+  beep();
+  try{if('Notification'in window)await Notification.requestPermission()}catch(e){}
+  $('enableBtn').textContent='Sound on';
+};
+$('centerBtn').onclick=()=>{if(last&&last.lat!=null)map.setView([last.lat,last.lng],17)};
+}
+</script>
+</body>
+</html>

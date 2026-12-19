@@ -101,6 +101,19 @@ a{color:var(--ok)}
 </section>
 
 <section>
+  <h2>Live tracking link</h2>
+  <p class="note" style="margin:0 0 10px">Open this link on any other phone or computer to see where this phone is and whether it ran fast. Anyone with the link can see your location, so share it only with people you trust.</p>
+  <label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px"><input type="checkbox" id="shareOn" style="width:22px;min-height:22px"> Share live location to my tracking link</label>
+  <input id="trackLink" readonly style="margin-top:10px;font-size:14px">
+  <div class="row" style="margin-top:10px">
+    <button class="ghost" id="copyLink">Copy link</button>
+    <a class="btn" id="openLink" href="#" target="_blank" rel="noopener" style="background:transparent;color:var(--ink);border:1px solid var(--line)">Open tracker</a>
+    <button class="ghost" id="newLink">New link</button>
+  </div>
+  <p class="note" id="shareTxt" style="margin:8px 0 0">Sharing is off.</p>
+</section>
+
+<section>
   <h2>Activity</h2>
   <ul id="log"></ul>
 </section>
@@ -163,6 +176,7 @@ function onPos(p){
   $('upd').textContent=new Date().toLocaleTimeString();
   $('mapLink').href=mapsUrl();
   if(alerting)setLinks();
+  maybeShare();
   // GPS speed above ~9 km/h counts as running
   if(c.speed!=null&&c.speed>2.5)fastTick(true,'GPS speed');
 }
@@ -208,21 +222,22 @@ function notify(){
   }catch(e){}
 }
 
-function triggerAlert(){
-  alerting=true;fastSince=0;let n=15;
+let isTest=false;
+function triggerAlert(test){
+  isTest=!!test;alerting=true;fastSince=0;let n=15;
   $('status').className='alert';$('status').textContent='ALERT';
   $('count').textContent=n;$('actions').style.display='none';$('count').style.display='';
-  $('alertBox').classList.add('show');setLinks();notify();
+  $('alertBox').classList.add('show');setLinks();notify();curState='fast';publish('fast',4);
   try{navigator.vibrate&&navigator.vibrate([600,200,600,200,600])}catch(e){}
   beep();beepInt=setInterval(()=>{beep();try{navigator.vibrate&&navigator.vibrate(400)}catch(e){}},1000);
-  timer=setInterval(()=>{n--;$('count').textContent=n;if(n<=0){clearInterval(timer);$('count').style.display='none';$('aTitle').textContent='Get help now';$('actions').style.display='flex';log('No response – emergency options shown')}},1000);
+  timer=setInterval(()=>{n--;$('count').textContent=n;if(n<=0){clearInterval(timer);$('count').style.display='none';$('aTitle').textContent='Get help now';$('actions').style.display='flex';log('No response – emergency options shown');curState='alert';publish('alert',5)}},1000);
 }
 $('safeBtn').onclick=()=>{
   clearInterval(timer);clearInterval(beepInt);alerting=false;cooldownUntil=Date.now()+60000;
   $('alertBox').classList.remove('show');$('aTitle').textContent='Are you OK?';
   $('status').className=running?'on':'';$('status').textContent=running?'Protecting':'Off';
   try{navigator.vibrate&&navigator.vibrate(0)}catch(e){}
-  log("Marked safe – alerts paused 1 minute");
+  log("Marked safe – alerts paused 1 minute");curState='ok';publish('safe',3);
 };
 
 async function start(){
@@ -242,14 +257,48 @@ function stop(){
   running=false;if(watchId!=null)navigator.geolocation.clearWatch(watchId);
   window.removeEventListener('devicemotion',onMotion);try{wake&&wake.release()}catch(e){}
   $('status').className='';$('status').textContent='Off';$('startBtn').textContent='Start protection';$('startBtn').className='';
-  log('Protection stopped');
+  log('Protection stopped');publish('stop',2);lastSent=null;
 }
+// ---- live sharing through ntfy.sh ----
+function rid(){const a=new Uint8Array(12);crypto.getRandomValues(a);return Array.from(a,b=>'abcdefghijkmnpqrstuvwxyz23456789'[b%32]).join('')}
+let tid=store('sr_tid');if(!tid){tid=rid();store('sr_tid',tid)}
+const base=location.href.replace(/[#?].*$/,'').replace(/index\.html$/,'');
+function topic(){return 'saferun-'+tid}
+function showLink(){const u=base+'track.html#'+tid;$('trackLink').value=u;$('openLink').href=u}
+showLink();
+$('shareOn').checked=store('sr_share')==='1';
+let lastSent=null,curState='ok';
+function dist(a,b){const R=6371e3,r=Math.PI/180,x=(b.lng-a.lng)*r*Math.cos((a.lat+b.lat)*r/2),y=(b.lat-a.lat)*r;return Math.sqrt(x*x+y*y)*R}
+async function publish(state,prio){
+  if(!$('shareOn').checked)return;
+  const d={s:state,lat:pos?+pos.lat.toFixed(6):null,lng:pos?+pos.lng.toFixed(6):null,acc:pos?Math.round(pos.acc):null,spd:pos&&pos.speed!=null?+(pos.speed*3.6).toFixed(1):null,t:Date.now()};
+  let text={ok:'Location update',fast:'Fast movement detected – waiting for "I\'m safe"',alert:'EMERGENCY – fast movement and no response',safe:'Marked safe',stop:'Protection stopped'}[state]||state;
+  if(isTest&&/fast|alert|safe/.test(state)){text='TEST – '+text;d.test=1}
+  const body={topic:topic(),title:'SafeRun',message:text+(pos?'\nhttps://maps.google.com/?q='+d.lat+','+d.lng:'')+'\n#'+JSON.stringify(d),priority:d.test?3:(prio||1),tags:state==='alert'?['rotating_light']:state==='fast'?['warning']:state==='safe'?['white_check_mark']:['round_pushpin']};
+  try{
+    const r=await fetch('https://ntfy.sh/',{method:'POST',body:JSON.stringify(body)});
+    if(r.ok){lastSent={lat:pos&&pos.lat,lng:pos&&pos.lng,t:Date.now()};$('shareTxt').textContent='Last sent '+new Date().toLocaleTimeString()+' ('+text.toLowerCase()+')'}
+    else $('shareTxt').textContent=r.status===429?'Sharing paused: too many updates, will retry':'Sharing error ('+r.status+')';
+  }catch(e){$('shareTxt').textContent='No internet – will retry'}
+}
+function maybeShare(){
+  if(!$('shareOn').checked||!running||!pos)return;
+  const now=Date.now();
+  if(!lastSent||lastSent.lat==null){publish(alerting?curState:'ok');return}
+  const moved=dist(lastSent,pos),age=now-lastSent.t;
+  if((moved>20&&age>60000)||age>300000)publish(alerting?curState:'ok');
+}
+setInterval(maybeShare,30000);
+$('shareOn').onchange=()=>{store('sr_share',$('shareOn').checked?'1':'0');$('shareTxt').textContent=$('shareOn').checked?(running?'Sharing on':'Sharing will start when you tap Start protection'):'Sharing is off.';if($('shareOn').checked&&running){lastSent=null;maybeShare()}};
+$('copyLink').onclick=async()=>{try{await navigator.clipboard.writeText($('trackLink').value);$('copyLink').textContent='Copied'}catch(e){$('trackLink').select()}setTimeout(()=>$('copyLink').textContent='Copy link',2500)};
+$('newLink').onclick=()=>{tid=rid();store('sr_tid',tid);showLink();lastSent=null;log('New tracking link made – the old link stops updating')};
+
 $('startBtn').onclick=start;
 $('copyBtn').onclick=async()=>{if(!pos)return;const t=pos.lat.toFixed(6)+', '+pos.lng.toFixed(6);try{await navigator.clipboard.writeText(t);$('copyBtn').textContent='Copied'}catch(e){$('copyBtn').textContent=t}setTimeout(()=>$('copyBtn').textContent='Copy coordinates',2500)};
 try{initMap()}catch(e){}
 $('map').addEventListener('dblclick',()=>followMap=true);
 $('saveBtn').onclick=()=>{store('sr_name',$('cName').value);store('sr_phone',$('cPhone').value);log('Contact saved')};
-$('testBtn').onclick=()=>{log('Test alert');triggerAlert()};
+$('testBtn').onclick=()=>{log('Test alert');triggerAlert(true)};
 document.addEventListener('visibilitychange',async()=>{if(running&&document.visibilityState==='visible'){try{wake=await navigator.wakeLock.request('screen')}catch(e){}}});
 }
 </script>
