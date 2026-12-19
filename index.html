@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SafeRun – live location and motion alert</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0f1a17;--card:#17251f;--ink:#eef5f1;--mute:#9bb3a8;--ok:#7be0a8;--warn:#ffb347;--red:#ff4b4b;--line:#26382f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;padding:16px 16px 40px;max-width:560px;margin-inline:auto}
+h1{font:700 30px/1.05 "Inter Tight",sans-serif;margin:8px 0 4px}
+h2{font:600 17px/1.2 "Inter Tight",sans-serif;margin:0 0 10px}
+p.sub{color:var(--mute);margin:0 0 16px}
+section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+.big{font:700 22px/1.2 "Inter Tight",sans-serif;font-variant-numeric:tabular-nums}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.stat{flex:1 1 120px}.stat small{display:block;color:var(--mute);font-size:13px}
+button,.btn{font:600 16px Inter,sans-serif;min-height:48px;padding:0 18px;border-radius:12px;border:0;cursor:pointer;color:#06130d;background:var(--ok);text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button.red,.btn.red{background:var(--red);color:#fff}
+button:focus-visible,.btn:focus-visible,input:focus-visible{outline:3px solid var(--warn);outline-offset:2px}
+input{font:16px Inter,sans-serif;width:100%;min-height:46px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:#0c1512;color:var(--ink)}
+input[type=range]{padding:0;accent-color:var(--ok)}
+label{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
+#status{display:inline-block;padding:4px 10px;border-radius:99px;font-size:14px;font-weight:600;background:var(--line)}
+#status.on{background:var(--ok);color:#06130d}#status.alert{background:var(--red);color:#fff}
+.meter{height:12px;background:#0c1512;border-radius:99px;overflow:hidden;margin-top:6px;position:relative}
+.meter i{display:block;height:100%;width:0;background:var(--ok);transition:width .2s}
+.meter b{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--warn)}
+a{color:var(--ok)}
+#log{font-size:13px;color:var(--mute);max-height:140px;overflow:auto;margin:0;padding-left:18px}
+#alertBox{position:fixed;inset:0;background:#b3121b;color:#fff;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;z-index:9}
+#alertBox.show{display:flex}
+#alertBox h2{font-size:30px}
+#count{font:700 72px/1 "Inter Tight",sans-serif}
+#alertBox .row{justify-content:center}
+#alertBox button,#alertBox .btn{min-width:150px}
+#alertBox .safe{background:#fff;color:#b3121b}
+.note{font-size:13px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<h1>SafeRun</h1>
+<p class="sub">Live location, plus an emergency alert when your phone senses running or fast walking.</p>
+
+<section>
+  <div class="row" style="justify-content:space-between;align-items:center">
+    <span id="status">Off</span>
+    <button id="startBtn">Start protection</button>
+  </div>
+  <p class="note" id="hint">Tap Start and allow Location, Motion and Notifications. Keep this page open with the screen on.</p>
+</section>
+
+<section>
+  <h2>Live location</h2>
+  <div class="row">
+    <div class="stat"><small>Latitude</small><span class="big" id="lat">–</span></div>
+    <div class="stat"><small>Longitude</small><span class="big" id="lng">–</span></div>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <div class="stat"><small>Accuracy</small><span id="acc">–</span></div>
+    <div class="stat"><small>GPS speed</small><span id="spd">–</span></div>
+    <div class="stat"><small>Updated</small><span id="upd">–</span></div>
+  </div>
+  <p style="margin:12px 0 0"><a id="mapLink" href="#" target="_blank" rel="noopener">Open in Google Maps</a></p>
+</section>
+
+<section>
+  <h2>Motion</h2>
+  <small class="note">Movement intensity (yellow line = alert level)</small>
+  <div class="meter"><i id="bar"></i><b id="mark"></b></div>
+  <p class="note" id="motionTxt" style="margin:8px 0 0">Waiting for sensor…</p>
+  <label for="sens">Sensitivity (higher = alerts more easily)</label>
+  <input type="range" id="sens" min="1" max="10" value="5">
+  <label for="hold">Seconds of fast movement before alert</label>
+  <input type="range" id="hold" min="2" max="15" value="5">
+  <p class="note" id="holdTxt">5 seconds</p>
+</section>
+
+<section>
+  <h2>Emergency contact</h2>
+  <label for="cName">Name</label>
+  <input id="cName" placeholder="Contact name">
+  <label for="cPhone">Phone number (with country code, e.g. +91…)</label>
+  <input id="cPhone" type="tel" placeholder="+91">
+  <div class="row" style="margin-top:12px">
+    <button class="ghost" id="saveBtn">Save contact</button>
+    <button class="ghost" id="testBtn">Test alert</button>
+  </div>
+</section>
+
+<section>
+  <h2>Activity</h2>
+  <ul id="log"></ul>
+</section>
+
+<div id="alertBox" role="alertdialog" aria-labelledby="aTitle">
+  <h2 id="aTitle">Are you OK?</h2>
+  <p>Fast movement detected. Sending emergency options in</p>
+  <div id="count">15</div>
+  <button class="safe" id="safeBtn">I'm safe</button>
+  <div id="actions" class="row" style="display:none">
+    <a class="btn red" href="tel:112" style="background:#fff;color:#b3121b">Call 112</a>
+    <a class="btn red" id="smsBtn" href="#" style="background:#fff;color:#b3121b">SMS my location</a>
+    <a class="btn red" id="waBtn" href="#" target="_blank" rel="noopener" style="background:#fff;color:#b3121b">WhatsApp location</a>
+  </div>
+  <p class="note" style="color:#ffd6d6" id="aLoc"></p>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+let pos=null,watchId=null,running=false,alerting=false,fastSince=0,cooldownUntil=0,timer=null,wake=null,audio=null,beepInt=null;
+const samples=[];
+
+function log(t){const li=document.createElement('li');li.textContent=new Date().toLocaleTimeString()+' – '+t;$('log').prepend(li)}
+function store(k,v){try{v===undefined?0:localStorage.setItem(k,v);return localStorage.getItem(k)}catch(e){return null}}
+$('cName').value=store('sr_name')||'';$('cPhone').value=store('sr_phone')||'';
+
+function threshold(){return 22-$('sens').value*1.6} // m/s² of movement variation
+function holdSecs(){return +$('hold').value}
+function updMark(){$('mark').style.left=Math.min(98,threshold()/25*100)+'%';$('holdTxt').textContent=holdSecs()+' seconds'}
+$('sens').oninput=updMark;$('hold').oninput=updMark;updMark();
+
+function mapsUrl(){return pos?`https://maps.google.com/?q=${pos.lat.toFixed(6)},${pos.lng.toFixed(6)}`:''}
+function msg(){return `EMERGENCY: I may need help. My live location: ${mapsUrl()||'unavailable'} (sent from SafeRun at ${new Date().toLocaleTimeString()})`}
+
+function onPos(p){
+  const c=p.coords;pos={lat:c.latitude,lng:c.longitude,acc:c.accuracy,speed:c.speed};
+  $('lat').textContent=c.latitude.toFixed(5);$('lng').textContent=c.longitude.toFixed(5);
+  $('acc').textContent='±'+Math.round(c.accuracy)+' m';
+  $('spd').textContent=c.speed!=null?(c.speed*3.6).toFixed(1)+' km/h':'–';
+  $('upd').textContent=new Date().toLocaleTimeString();
+  $('mapLink').href=mapsUrl();
+  if(alerting)setLinks();
+  // GPS speed above ~9 km/h counts as running
+  if(c.speed!=null&&c.speed>2.5)fastTick(true,'GPS speed');
+}
+function onPosErr(e){log('Location error: '+e.message);$('hint').textContent='Location blocked. Allow location for this page in browser settings.'}
+
+function onMotion(e){
+  const a=e.accelerationIncludingGravity||e.acceleration;if(!a||a.x==null)return;
+  const m=Math.sqrt(a.x*a.x+a.y*a.y+a.z*a.z);const now=Date.now();
+  samples.push([now,m]);while(samples.length&&now-samples[0][0]>1500)samples.shift();
+  if(samples.length<5)return;
+  let mn=99,mx=0;for(const s of samples){mn=Math.min(mn,s[1]);mx=Math.max(mx,s[1])}
+  const swing=mx-mn; // running gives large up-down swings
+  $('bar').style.width=Math.min(100,swing/25*100)+'%';
+  const fast=swing>threshold();
+  $('bar').style.background=fast?'var(--red)':swing>threshold()*0.6?'var(--warn)':'var(--ok)';
+  $('motionTxt').textContent=fast?'Fast movement':swing>threshold()*0.6?'Walking':'Still / slow';
+  fastTick(fast,'motion');
+}
+let lastFast=0;
+function fastTick(fast,src){
+  const now=Date.now();
+  if(fast){lastFast=now;if(!fastSince)fastSince=now}
+  else if(now-lastFast>1500)fastSince=0;
+  if(fastSince&&now-fastSince>holdSecs()*1000&&!alerting&&running&&now>cooldownUntil){log('Fast movement detected ('+src+')');triggerAlert()}
+}
+
+function setLinks(){
+  const ph=($('cPhone').value||'').replace(/[^\d+]/g,'');const t=encodeURIComponent(msg());
+  $('smsBtn').href=`sms:${ph}?body=${t}`;
+  $('waBtn').href=`https://wa.me/${ph.replace('+','')}?text=${t}`;
+  $('aLoc').textContent=pos?`Location: ${pos.lat.toFixed(5)}, ${pos.lng.toFixed(5)} (±${Math.round(pos.acc)} m)`:'Location not yet available';
+}
+
+function beep(){try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=880;o.connect(g);g.connect(audio.destination);g.gain.value=.4;o.start();o.stop(audio.currentTime+.35)}catch(e){}}
+
+function notify(){
+  try{
+    if('Notification'in window&&Notification.permission==='granted'){
+      const opts={body:'Fast movement detected. Open SafeRun – tap "I\'m safe" or send your location.',requireInteraction:true,tag:'saferun'};
+      if(navigator.serviceWorker&&navigator.serviceWorker.controller){navigator.serviceWorker.ready.then(r=>r.showNotification('SafeRun emergency',opts))}
+      else new Notification('SafeRun emergency',opts);
+    }
+  }catch(e){}
+}
+
+function triggerAlert(){
+  alerting=true;fastSince=0;let n=15;
+  $('status').className='alert';$('status').textContent='ALERT';
+  $('count').textContent=n;$('actions').style.display='none';$('count').style.display='';
+  $('alertBox').classList.add('show');setLinks();notify();
+  try{navigator.vibrate&&navigator.vibrate([600,200,600,200,600])}catch(e){}
+  beep();beepInt=setInterval(()=>{beep();try{navigator.vibrate&&navigator.vibrate(400)}catch(e){}},1000);
+  timer=setInterval(()=>{n--;$('count').textContent=n;if(n<=0){clearInterval(timer);$('count').style.display='none';$('aTitle').textContent='Get help now';$('actions').style.display='flex';log('No response – emergency options shown')}},1000);
+}
+$('safeBtn').onclick=()=>{
+  clearInterval(timer);clearInterval(beepInt);alerting=false;cooldownUntil=Date.now()+60000;
+  $('alertBox').classList.remove('show');$('aTitle').textContent='Are you OK?';
+  $('status').className=running?'on':'';$('status').textContent=running?'Protecting':'Off';
+  try{navigator.vibrate&&navigator.vibrate(0)}catch(e){}
+  log("Marked safe – alerts paused 1 minute");
+};
+
+async function start(){
+  if(running){stop();return}
+  if(!window.isSecureContext)log('Warning: page is not on https – location/motion may be blocked');
+  try{if(typeof DeviceMotionEvent!=='undefined'&&DeviceMotionEvent.requestPermission){const r=await DeviceMotionEvent.requestPermission();if(r!=='granted')log('Motion permission denied')}}catch(e){log('Motion permission error')}
+  try{if('Notification'in window&&Notification.permission==='default')await Notification.requestPermission()}catch(e){}
+  try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch(e){}
+  if('geolocation'in navigator)watchId=navigator.geolocation.watchPosition(onPos,onPosErr,{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+  else log('This browser has no location support');
+  window.addEventListener('devicemotion',onMotion);
+  try{wake=await navigator.wakeLock.request('screen')}catch(e){}
+  running=true;$('status').className='on';$('status').textContent='Protecting';$('startBtn').textContent='Stop';$('startBtn').className='ghost';
+  log('Protection started');
+}
+function stop(){
+  running=false;if(watchId!=null)navigator.geolocation.clearWatch(watchId);
+  window.removeEventListener('devicemotion',onMotion);try{wake&&wake.release()}catch(e){}
+  $('status').className='';$('status').textContent='Off';$('startBtn').textContent='Start protection';$('startBtn').className='';
+  log('Protection stopped');
+}
+$('startBtn').onclick=start;
+$('saveBtn').onclick=()=>{store('sr_name',$('cName').value);store('sr_phone',$('cPhone').value);log('Contact saved')};
+$('testBtn').onclick=()=>{log('Test alert');triggerAlert()};
+document.addEventListener('visibilitychange',async()=>{if(running&&document.visibilityState==='visible'){try{wake=await navigator.wakeLock.request('screen')}catch(e){}}});
+}
+</script>
+</body>
+</html>
