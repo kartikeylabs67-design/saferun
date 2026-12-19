@@ -6,6 +6,8 @@
 <title>SafeRun – live location and motion alert</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
 :root{color-scheme:dark;--bg:#0f1a17;--card:#17251f;--ink:#eef5f1;--mute:#9bb3a8;--ok:#7be0a8;--warn:#ffb347;--red:#ff4b4b;--line:#26382f}
 *{box-sizing:border-box;min-width:0}
@@ -65,7 +67,13 @@ a{color:var(--ok)}
     <div class="stat"><small>GPS speed</small><span id="spd">–</span></div>
     <div class="stat"><small>Updated</small><span id="upd">–</span></div>
   </div>
-  <p style="margin:12px 0 0"><a id="mapLink" href="#" target="_blank" rel="noopener">Open in Google Maps</a></p>
+  <p id="quality" style="margin:10px 0 0;font-weight:600">Waiting for GPS…</p>
+  <div id="map" style="height:260px;border-radius:12px;margin-top:10px;background:#0c1512"></div>
+  <div class="row" style="margin-top:10px;align-items:center;justify-content:space-between">
+    <a id="mapLink" href="#" target="_blank" rel="noopener">Open in Google Maps</a>
+    <button class="ghost" id="copyBtn" style="min-height:40px">Copy coordinates</button>
+  </div>
+  <p class="note" style="margin:8px 0 0">For the best accuracy, stand outdoors with a clear view of the sky and give GPS 20–30 seconds to settle.</p>
 </section>
 
 <section>
@@ -128,9 +136,28 @@ $('sens').oninput=updMark;$('hold').oninput=updMark;updMark();
 function mapsUrl(){return pos?`https://maps.google.com/?q=${pos.lat.toFixed(6)},${pos.lng.toFixed(6)}`:''}
 function msg(){return `EMERGENCY: I may need help. My live location: ${mapsUrl()||'unavailable'} (sent from SafeRun at ${new Date().toLocaleTimeString()})`}
 
+let map=null,dot=null,ring=null,best=null,followMap=true;
+function initMap(){
+  if(map||!window.L)return;
+  map=L.map('map',{zoomControl:true}).setView([20.6,78.9],4);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+  map.on('dragstart',()=>followMap=false);
+}
+function quality(a){return a<=10?['Excellent – exact GPS fix','var(--ok)']:a<=30?['Good – GPS fix','var(--ok)']:a<=100?['Fair – still improving, move to open sky','var(--warn)']:['Poor – approximate (Wi-Fi / network). Turn on precise location','var(--red)']}
 function onPos(p){
-  const c=p.coords;pos={lat:c.latitude,lng:c.longitude,acc:c.accuracy,speed:c.speed};
-  $('lat').textContent=c.latitude.toFixed(5);$('lng').textContent=c.longitude.toFixed(5);
+  const c=p.coords,now=Date.now();
+  // keep the sharpest reading: ignore a rougher fix unless the last good one is over 10 s old
+  if(best&&c.accuracy>best.acc*1.5&&now-best.t<10000)return;
+  best={acc:c.accuracy,t:now};
+  pos={lat:c.latitude,lng:c.longitude,acc:c.accuracy,speed:c.speed};
+  const q=quality(c.accuracy);$('quality').textContent=q[0];$('quality').style.color=q[1];
+  initMap();
+  if(map){
+    const ll=[c.latitude,c.longitude];
+    if(!dot){dot=L.circleMarker(ll,{radius:8,color:'#fff',weight:3,fillColor:'#2f80ff',fillOpacity:1}).addTo(map);ring=L.circle(ll,{radius:c.accuracy,color:'#2f80ff',weight:1,fillOpacity:.15}).addTo(map);map.setView(ll,18)}
+    else{dot.setLatLng(ll);ring.setLatLng(ll).setRadius(c.accuracy);if(followMap)map.panTo(ll)}
+  }
+  $('lat').textContent=c.latitude.toFixed(6);$('lng').textContent=c.longitude.toFixed(6);
   $('acc').textContent='±'+Math.round(c.accuracy)+' m';
   $('spd').textContent=c.speed!=null?(c.speed*3.6).toFixed(1)+' km/h':'–';
   $('upd').textContent=new Date().toLocaleTimeString();
@@ -218,6 +245,9 @@ function stop(){
   log('Protection stopped');
 }
 $('startBtn').onclick=start;
+$('copyBtn').onclick=async()=>{if(!pos)return;const t=pos.lat.toFixed(6)+', '+pos.lng.toFixed(6);try{await navigator.clipboard.writeText(t);$('copyBtn').textContent='Copied'}catch(e){$('copyBtn').textContent=t}setTimeout(()=>$('copyBtn').textContent='Copy coordinates',2500)};
+try{initMap()}catch(e){}
+$('map').addEventListener('dblclick',()=>followMap=true);
 $('saveBtn').onclick=()=>{store('sr_name',$('cName').value);store('sr_phone',$('cPhone').value);log('Contact saved')};
 $('testBtn').onclick=()=>{log('Test alert');triggerAlert()};
 document.addEventListener('visibilitychange',async()=>{if(running&&document.visibilityState==='visible'){try{wake=await navigator.wakeLock.request('screen')}catch(e){}}});
