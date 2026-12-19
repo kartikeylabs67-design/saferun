@@ -78,14 +78,14 @@ a{color:var(--ok)}
 
 <section>
   <h2>Motion</h2>
-  <small class="note">Movement intensity (yellow line = alert level)</small>
+  <small class="note">Movement intensity</small>
   <div class="meter"><i id="bar"></i><b id="mark"></b></div>
   <p class="note" id="motionTxt" style="margin:8px 0 0">Waiting for sensor…</p>
-  <label for="sens">Sensitivity (higher = alerts more easily)</label>
+<div hidden>  <label for="sens">Sensitivity (higher = alerts more easily)</label>
   <input type="range" id="sens" min="1" max="10" value="5">
   <label for="hold">Seconds of fast movement before alert</label>
   <input type="range" id="hold" min="2" max="15" value="5">
-  <p class="note" id="holdTxt">5 seconds</p>
+  <p class="note" id="holdTxt">5 seconds</p></div>
 </section>
 
 <section>

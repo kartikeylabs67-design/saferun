@@ -63,6 +63,7 @@ code{background:#0c1512;padding:2px 6px;border-radius:6px;overflow-wrap:anywhere
     <div class="stat"><small>Last seen</small><span id="seen">–</span></div>
     <div class="stat"><small>Speed</small><span id="spd">–</span></div>
     <div class="stat"><small>Accuracy</small><span id="acc">–</span></div>
+    <div class="stat"><small>Steps / min</small><span id="cad">–</span></div>
   </div>
   <div class="row" style="margin-top:10px">
     <div class="stat"><small>Coordinates</small><span id="coord" style="font-size:16px">–</span></div>
@@ -123,21 +124,22 @@ async function poll(){
 }
 
 function ago(t){const s=Math.round((Date.now()-t)/1000);return s<60?s+' s ago':s<3600?Math.round(s/60)+' min ago':Math.round(s/3600)+' h ago'}
-const label={ok:'Location update',fast:'Fast movement detected',alert:'EMERGENCY – no response',safe:'Marked safe',stop:'Protection stopped'};
+const label={start:'Protection started',ok:'Location update',fast:'Fast movement detected',alert:'EMERGENCY – no response',safe:'Marked safe',stop:'Protection stopped'};
 
 function render(){
   if(!last){return}
   const age=Date.now()-last.t,b=$('banner');
   let cls='ok',title='Normal',sub='Phone is sharing its location.';
   if(last.s==='alert'){cls='alert';title=(last.test?'TEST – ':'')+'EMERGENCY';sub='Fast movement and no "I\'m safe" response. Call them now.'}
-  else if(last.s==='fast'){cls='fast';title=(last.test?'TEST – ':'')+'Ran fast!';sub='Fast movement detected. Waiting for them to tap "I\'m safe".'}
+  else if(last.s==='fast'){cls='fast';title=(last.test?'TEST – ':'')+'Moving fast!';sub='Fast walking or running detected. Waiting for them to tap "I\'m safe".'}
   else if(last.s==='stop'){cls='stale';title='Protection stopped';sub='The phone stopped sharing.'}
-  else if(age>10*60000){cls='stale';title='No recent update';sub='Last update '+ago(last.t)+'. The SafeRun page may be closed or the phone offline.'}
+  else if(age>20*60000){cls='stale';title='No recent update';sub='Last update '+ago(last.t)+'. The SafeRun page may be closed or the phone offline.'}
   else if(last.s==='safe'){title='Safe';sub='They tapped "I\'m safe".'}
   b.className=cls;$('bTitle').textContent=title;$('bSub').textContent=sub+' · '+ago(last.t);
   $('seen').textContent=ago(last.t);
   $('spd').textContent=last.spd!=null?last.spd+' km/h':'–';
   $('acc').textContent=last.acc!=null?'±'+last.acc+' m':'–';
+  $('cad').textContent=last.cad!=null?last.cad:'–';
   if(last.lat!=null){
     const ll=[last.lat,last.lng];
     $('coord').textContent=last.lat.toFixed(6)+', '+last.lng.toFixed(6);
