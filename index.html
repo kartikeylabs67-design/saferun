@@ -279,7 +279,7 @@ async function publish(state,prio){
     const r=await fetch('https://ntfy.sh/',{method:'POST',body:JSON.stringify(body)});
     if(r.ok){lastSent={lat:pos&&pos.lat,lng:pos&&pos.lng,t:Date.now()};$('shareTxt').textContent='Last sent '+new Date().toLocaleTimeString()+' ('+text.toLowerCase()+')'}
     else $('shareTxt').textContent=r.status===429?'Sharing paused: too many updates, will retry':'Sharing error ('+r.status+')';
-  }catch(e){$('shareTxt').textContent='No internet – will retry'}
+  }catch(e){$('shareTxt').textContent='Could not send – no internet, or this network blocks the relay (try mobile data). Will retry.'}
 }
 function maybeShare(){
   if(!$('shareOn').checked||!running||!pos)return;
